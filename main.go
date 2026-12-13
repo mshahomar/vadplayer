@@ -28,13 +28,21 @@ Providers (default: %s; or set VADPLAYER_PROVIDERS):
   archive   Internet Archive: public-domain films, classic TV and serials
   commons   Wikimedia Commons: public-domain films, newsreels, cartoons
   peertube  PeerTube network via SepiaSearch: openly published videos
+  korean    Official YouTube channels: Korean Film Archive, KBS WORLD, KBS Drama
+  japanese  Official YouTube channels: Toei, GUNDAM CHANNEL, Muse Asia, Ani-One Asia
   vadapav   vadapav.mov (opt-in; its DNS currently has no address record)
+
+korean and japanese need yt-dlp, and are on by default when it is installed.
+Queries in Korean or Japanese also search the title's English (and other)
+names from Wikidata, e.g. 오발탄 also searches "The Aimless Bullet".
 
 Examples:
   vadplayer search "night of the living dead"
   vadplayer ls archive night_of_the_living_dead_dvd
   vadplayer -p archive,peertube search "dick tracy"
-`, strings.Join(provider.Default, ","))
+  vadplayer search 七人の侍
+  vadplayer ls korean pl:<playlist-id>          (series playlists)
+`, strings.Join(provider.DefaultNames(), ","))
 }
 
 func main() {
@@ -42,7 +50,7 @@ func main() {
 	provFlag := flag.String("p", "", "comma-separated providers")
 	flag.Parse()
 
-	names := provider.Default
+	names := provider.DefaultNames()
 	if v := os.Getenv("VADPLAYER_PROVIDERS"); v != "" {
 		names = strings.Split(v, ",")
 	}
@@ -55,7 +63,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	agg := &provider.Aggregator{Providers: provs}
+	agg := &provider.Aggregator{Providers: provs, Expander: provider.NewWikidata(client)}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -81,9 +89,10 @@ func main() {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		enc.Encode(struct {
+			Queries []string          `json:"queries"`
 			Results []provider.Entry  `json:"results"`
 			Errors  map[string]string `json:"errors,omitempty"`
-		}{r.Entries, errs})
+		}{r.Queries, r.Entries, errs})
 		if len(r.Entries) == 0 && len(errs) > 0 {
 			os.Exit(1)
 		}
@@ -108,6 +117,9 @@ func main() {
 		}
 		player := firstInstalled(want)
 		u, err := p.Resolve(ctx, provider.Entry{Provider: p.Name(), ID: id})
+		if err == nil {
+			u, err = streamFor(ctx, player, u)
+		}
 		if err != nil {
 			fatal(err)
 		}

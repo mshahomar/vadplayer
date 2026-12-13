@@ -80,7 +80,7 @@ func newModel(agg *provider.Aggregator) model {
 		names[i] = p.Name()
 	}
 	ti := textinput.New()
-	ti.Placeholder = "Search movies, TV series… (" + strings.Join(names, ", ") + ")"
+	ti.Placeholder = "Search movies, TV series — English, 한국어, 日本語 (" + strings.Join(names, ", ") + ")"
 	ti.Focus()
 	ti.CharLimit = 120
 	ti.Width = 70
@@ -176,7 +176,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "enter", " ":
 				m.state = stateLoading
 				m.statusMsg = "Resolving stream for " + m.selected.Name + "…"
-				return m, m.cmdResolve(m.selected)
+				return m, m.cmdResolve(m.selected, players[m.playerIdx])
 			}
 			return m, nil
 
@@ -195,6 +195,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.list.Title = m.stackNames[0]
 		m.setListItems(msg.r.Entries)
 		m.warnMsg = providerErrors(msg.r.Errors)
+		if len(msg.r.Queries) > 1 {
+			also := "also searched: " + strings.Join(msg.r.Queries[1:], " · ")
+			m.warnMsg = strings.TrimLeft(m.warnMsg+"\n"+also, "\n")
+		}
 		return m, nil
 
 	case dirDoneMsg:
@@ -331,7 +335,7 @@ func (m model) cmdDir(e provider.Entry) tea.Cmd {
 	}
 }
 
-func (m model) cmdResolve(e provider.Entry) tea.Cmd {
+func (m model) cmdResolve(e provider.Entry, player string) tea.Cmd {
 	return func() tea.Msg {
 		p, ok := m.agg.Get(e.Provider)
 		if !ok {
@@ -340,6 +344,9 @@ func (m model) cmdResolve(e provider.Entry) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		u, err := p.Resolve(ctx, e)
+		if err == nil {
+			u, err = streamFor(ctx, player, u)
+		}
 		if err != nil {
 			return errMsg{err}
 		}
